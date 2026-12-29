@@ -572,13 +572,6 @@ tbody tr:hover .content-fade { background: linear-gradient(transparent, #F7F9FC)
 }
 .planilha-google-status i { color: var(--accent); font-size: 15px; }
 
-.planilha-missing-warning {
-  display: flex; align-items: center; gap: 8px;
-  margin: 0 20px 14px; padding: 10px 14px;
-  background: var(--amber-bg); color: var(--amber);
-  border-radius: var(--radius-md, 8px); font-size: 12px; line-height: 1.5;
-}
-.planilha-missing-warning i { font-size: 16px; flex-shrink: 0; }
 
 .planilha-meta {
   padding: 10px 20px; background: var(--surface2);
@@ -992,10 +985,6 @@ tbody tr:hover .content-fade { background: linear-gradient(transparent, #F7F9FC)
                 <option value="Determinação">Somente Determinações</option>
                 <option value="Recomendação">Somente Recomendações</option>
               </select>
-            </div>
-            <div class="planilha-missing-warning" id="planilha-missing-cols-warning" style="display:none">
-              <i class="ti ti-alert-triangle"></i>
-              <span></span>
             </div>
             <div class="result-info" id="result-info-planilha"></div>
             <div class="table-wrap">
@@ -2248,19 +2237,10 @@ function renderPlanilhaTable() {
 
   document.getElementById('planilha-count-badge').textContent = `${filtered.length} registros`;
 
-  // Avisa se algum dos 6 campos esperados não foi encontrado na planilha
-  // carregada, para facilitar o diagnóstico de nomes de coluna divergentes.
+  // Colunas esperadas que a planilha não tem ficam vazias na tabela.
+  // Só registra no console (não exibe aviso na tela), para diagnóstico.
   const missing = PLANILHA_CONFIG.FIELDS.filter(f => !cols[f.key]).map(f => f.label);
-  const warnEl = document.getElementById('planilha-missing-cols-warning');
-  if (warnEl) {
-    if (missing.length) {
-      warnEl.style.display = 'flex';
-      warnEl.querySelector('span').textContent =
-        `Colunas não encontradas na planilha: ${missing.join(', ')}. Confira os nomes das colunas no arquivo/planilha.`;
-    } else {
-      warnEl.style.display = 'none';
-    }
-  }
+  if (missing.length) console.info('[SisFisc] Colunas não encontradas na planilha:', missing.join(', '));
 }
 
 function escapeHtml(v) {

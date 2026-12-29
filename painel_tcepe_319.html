@@ -2015,7 +2015,10 @@ async function fetchGoogleSheetRows(sheetUrl) {
     throw new Error('A planilha não está acessível publicamente. Confira se o acesso está como "Qualquer pessoa com o link pode visualizar" e se o link/aba (gid) está correto.');
   }
 
-  const wb = XLSX.read(csvText, { type: 'string' });
+  // raw: true → lê cada célula do CSV como texto, sem conversão. Sem isso,
+  // o SheetJS interpreta datas como mm/dd (formato americano) e "08/07/2026"
+  // vira "8/6/26".
+  const wb = XLSX.read(csvText, { type: 'string', raw: true });
   const sheet = wb.Sheets[wb.SheetNames[0]];
   const rows = XLSX.utils.sheet_to_json(sheet, { defval: '', raw: false });
   const headers = rows.length
@@ -2102,7 +2105,7 @@ function getFilteredPlanilhaRows() {
   const tipoFilter = document.getElementById('filter-tipo-planilha').value;
   const tipoFilterNorm = normalizeHeaderKey(tipoFilter);
 
-  return PLANILHA_STATE.rows.filter(row => {
+  const filtered = PLANILHA_STATE.rows.filter(row => {
     if (statusFilter && cols.status && String(row[cols.status] ?? '').trim() !== statusFilter) return false;
     if (tipoFilter && cols.tipo && !normalizeHeaderKey(row[cols.tipo]).includes(tipoFilterNorm)) return false;
     if (search) {
@@ -2113,6 +2116,53 @@ function getFilteredPlanilhaRows() {
     }
     return true;
   });
+
+  // Ordena pelo Status (Não Implementado → Implementação Parcial →
+  // Implementado) e, dentro de cada Status, pelo Prazo (ver
+  // planilhaPrazoSortKey). Empates mantêm a ordem da planilha.
+  return filtered
+    .map((row, i) => ({
+      row, i,
+      rank: cols.status ? planilhaStatusRank(row[cols.status]) : 0,
+      prazo: cols.prazo ? planilhaPrazoSortKey(row[cols.prazo]) : { grupo: 0, data: 0 },
+    }))
+    .sort((a, b) =>
+      a.rank - b.rank ||
+      a.prazo.grupo - b.prazo.grupo ||
+      a.prazo.data - b.prazo.data ||
+      a.i - b.i)
+    .map(x => x.row);
+}
+
+// Chave de ordenação do Prazo dentro de cada Status:
+//   grupo 0 → uma única data (dd/mm/aaaa), em ordem crescente de data
+//   grupo 1 → outros textos (várias datas, "IMEDIATO", "90 dias"...)
+//   grupo 2 → "NÃO"
+//   grupo 3 → prazo vazio
+function planilhaPrazoSortKey(raw) {
+  const text = String(raw ?? '').trim();
+  const n = normalizeHeaderKey(text);
+  if (!n) return { grupo: 3, data: 0 };
+  if (n === 'nao') return { grupo: 2, data: 0 };
+  const datas = [...text.matchAll(/(\d{1,2})\/(\d{1,2})\/(\d{4}|\d{2})(?!\d)/g)];
+  if (datas.length === 1) {
+    const [, d, m, a] = datas[0];
+    const ano = a.length === 2 ? 2000 + Number(a) : Number(a);
+    return { grupo: 0, data: ano * 10000 + Number(m) * 100 + Number(d) };
+  }
+  return { grupo: 1, data: 0 };
+}
+
+// Posição de cada Status na ordem de exibição (menor = aparece primeiro).
+// Status diferentes dos três conhecidos ficam antes de "Implementado";
+// linhas sem Status vão para o final.
+function planilhaStatusRank(raw) {
+  const n = normalizeHeaderKey(raw);
+  if (!n) return 4;
+  if (/^nao\s*implementad/.test(n)) return 0;
+  if (/parcial/.test(n)) return 1;
+  if (/^implementad/.test(n)) return 3;
+  return 2;
 }
 
 /* ── BADGES: Status e Tipo (Determinação/Recomendação) ── */
@@ -2121,7 +2171,12 @@ function planilhaStatusBadge(raw) {
   if (!s) return '<span style="color:var(--text-muted)">—</span>';
   const n = normalizeHeaderKey(s);
   let cls = 'badge-other', icon = 'ti-point';
-  if (/cumpr|atendid|finaliz|conclu|regulariz|encerrad/.test(n))      { cls = 'badge-fin';   icon = 'ti-check'; }
+  // Status de implementação usados na planilha da CGM ("não implementado"
+  // é testado antes, pois também contém a palavra "implementado").
+  if (/^nao\s*implementad/.test(n))                                    { cls = 'badge-prazo'; icon = 'ti-x'; }
+  else if (/parcial/.test(n))                                          { cls = 'badge-jp';    icon = 'ti-clock'; }
+  else if (/^implementad/.test(n))                                     { cls = 'badge-fin';   icon = 'ti-check'; }
+  else if (/cumpr|atendid|finaliz|conclu|regulariz|encerrad/.test(n))      { cls = 'badge-fin';   icon = 'ti-check'; }
   else if (/atrasad|vencid|descumpr|nao\s*atendid/.test(n))            { cls = 'badge-prazo'; icon = 'ti-alert-triangle'; }
   else if (/andamento|analise|aguard|em\s*curso/.test(n))              { cls = 'badge-jp';    icon = 'ti-clock'; }
   else if (/pendente/.test(n))                                        { cls = 'badge-tj';    icon = 'ti-hourglass'; }

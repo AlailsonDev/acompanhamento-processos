@@ -410,6 +410,16 @@ tbody td { padding: 11px 14px; vertical-align: top; }
 .badge-prazo  { background: var(--red-bg); color: var(--red); font-weight: 700; }
 .badge-secretaria { background: var(--accent-light); color: var(--accent); white-space: normal; line-height: 1.35; }
 
+/* Prazo na página "Acompanhamento CGM": coluna estreita; textos longos
+   (ex.: vários prazos na mesma célula) quebram em várias linhas. */
+.pln-prazo { width: 130px; max-width: 130px; }
+.pln-prazo .badge {
+  white-space: normal; overflow-wrap: break-word;
+  align-items: flex-start; line-height: 1.35;
+  border-radius: 10px; max-width: 130px;
+}
+.pln-prazo .badge i { margin-top: 1px; flex-shrink: 0; }
+
 /* ── SECRETARIAS (TEXTO LIVRE, SALVO NO FIREBASE) ── */
 .prazo-input.secretaria-input { width: 170px; }
 #fb-banner {
@@ -1768,7 +1778,7 @@ const PLANILHA_CONFIG = {
     { key: 'objeto',   label: 'Objeto',                    thStyle: 'width:230px',      aliases: ['Objeto', 'Objeto do Processo'] },
     { key: 'acordao',  label: 'Acórdão',                   thStyle: 'width:110px',      aliases: ['Acórdão', 'Acordao', 'Número do Acórdão', 'Numero do Acordao', 'Nº do Acórdão', 'Nº Acórdão'] },
     { key: 'tipo',     label: 'Determinação/Recomendação', thStyle: 'min-width:300px',  aliases: ['Determinação/Recomendação', 'Determinacao/Recomendacao', 'Determinação ou Recomendação', 'Determinação/ Recomendação', 'Tipo', 'Determinação', 'Recomendação'] },
-    { key: 'prazo',    label: 'Prazo',                     thStyle: 'width:100px',      aliases: ['Prazo', 'Prazo (dias)', 'Prazo para Cumprimento'] },
+    { key: 'prazo',    label: 'Prazo',                     thStyle: 'width:130px',    aliases: ['Prazo', 'Prazo (dias)', 'Prazo para Cumprimento'] },
     { key: 'status',   label: 'Status',                    thStyle: 'width:130px',      aliases: ['Status', 'Situação', 'Situacao', 'Status de Cumprimento'] },
     { key: 'secretarias', label: 'Secretarias',            thStyle: 'width:170px',      aliases: ['Secretarias', 'Secretaria'] },
     { key: 'observacao', label: 'Observação',            thStyle: 'min-width:220px',  aliases: ['Observação', 'Observacao', 'Observações', 'Observacoes', 'Obs', 'Obs.'] },
@@ -2211,7 +2221,7 @@ function renderPlanilhaTable() {
         }
         if (f.key === 'prazo') {
           const v = String(raw ?? '').trim();
-          return `<td>${v ? `<span class="badge badge-prazo"><i class="ti ti-clock"></i>${escapeHtml(v)}</span>` : '<span style="color:var(--text-muted)">—</span>'}</td>`;
+          return `<td class="pln-prazo">${v ? `<span class="badge badge-prazo"><i class="ti ti-clock"></i>${escapeHtml(v)}</span>` : '<span style="color:var(--text-muted)">—</span>'}</td>`;
         }
         if (f.key === 'secretarias') {
           const v = String(raw ?? '').trim();

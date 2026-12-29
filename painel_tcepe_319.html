@@ -665,7 +665,6 @@ tbody tr:hover .content-fade { background: linear-gradient(transparent, #F7F9FC)
 <!-- ERROR BANNER -->
 <div id="error-banner" style="display:none;position:fixed;top:0;left:0;right:0;z-index:9998;background:#B91C1C;color:#fff;font-size:13px;padding:10px 24px;text-align:center;font-weight:500"></div>
 <div id="fb-banner" role="status"></div>
-<datalist id="secretarias-sugestoes"></datalist>
 
 <div class="app">
 
@@ -1224,7 +1223,7 @@ function rowKey(tipo, d) {
 }
 
 function findRow(key) {
-  return DET.find(d => d._key === key) || REC.find(r => r._key === key) || null;
+  return DET.find(d => d._key === key) || REC.find(r => r._key === key) || PLN_INDEX[key] || null;
 }
 
 /* Aplica Prazo/Secretarias salvos sobre os dados vindos do TCEPE. */
@@ -1516,6 +1515,7 @@ function renderAllTables(force = false) {
   renderTable('det');
   renderTable('rec');
   renderTable('pend');
+  if (PLANILHA_STATE.rows && PLANILHA_STATE.rows.length) renderPlanilhaTable(true);
 }
 
 function renderTable(key) {
@@ -1596,7 +1596,8 @@ const EDITABLE_FIELDS = {
   secretarias: {
     nome: 'secretarias', badgeClass: 'badge-secretaria', icon: 'ti-building',
     placeholder: 'Ex.: Secretaria de Saúde', maxlength: 200, inputClass: 'secretaria-input',
-    datalist: 'secretarias-sugestoes',
+    // O botão ao lado de Salvar apaga a secretaria (em vez de só cancelar).
+    deleteButton: true,
   },
 };
 
@@ -1618,17 +1619,6 @@ function renderEditableCell(field, uid, key, value) {
   </div>`;
 }
 
-function refreshSecretariasSugestoes() {
-  const nomes = new Set();
-  Object.values(ANOTACOES).forEach(a => {
-    if (a && typeof a.secretarias === 'string' && a.secretarias.trim()) nomes.add(a.secretarias.trim());
-  });
-  document.getElementById('secretarias-sugestoes').innerHTML = [...nomes]
-    .sort((a, b) => a.localeCompare(b, 'pt-BR'))
-    .map(n => `<option value="${escapeHtml(n)}"></option>`)
-    .join('');
-}
-
 function openCellEditor(field, uid) {
   if (isEditingCell()) closeCellEditor(); // só um editor aberto por vez
   const host = document.getElementById(`${field}-view-${uid}`);
@@ -1638,18 +1628,21 @@ function openCellEditor(field, uid) {
   if (!row) return;
   const cfg = EDITABLE_FIELDS[field];
   const currentValue = row[field] || '';
-  if (cfg.datalist) refreshSecretariasSugestoes();
 
   host.outerHTML = `<div class="prazo-cell prazo-editing" id="${field}-view-${uid}" data-key="${key}">
     <input type="text" class="prazo-input ${cfg.inputClass}" id="${field}-input-${uid}"
       value="${escapeHtml(currentValue)}" placeholder="${cfg.placeholder}"
-      maxlength="${cfg.maxlength}" ${cfg.datalist ? `list="${cfg.datalist}"` : ''} />
+      maxlength="${cfg.maxlength}" autocomplete="off" />
     <button type="button" class="prazo-save-btn" title="Salvar" onclick="saveCellEdit('${field}', '${uid}')">
       <i class="ti ti-check"></i>
     </button>
-    <button type="button" class="prazo-cancel-btn" title="Cancelar" onclick="closeCellEditor()">
-      <i class="ti ti-x"></i>
-    </button>
+    ${cfg.deleteButton
+      ? `<button type="button" class="prazo-cancel-btn" title="Excluir secretaria" onclick="deleteCellValue('${field}', '${uid}')">
+          <i class="ti ti-trash"></i>
+        </button>`
+      : `<button type="button" class="prazo-cancel-btn" title="Cancelar" onclick="closeCellEditor()">
+          <i class="ti ti-x"></i>
+        </button>`}
   </div>`;
   const input = document.getElementById(`${field}-input-${uid}`);
   input.focus();
@@ -1665,12 +1658,14 @@ function closeCellEditor() {
   renderKPI();
 }
 
-async function saveCellEdit(field, uid) {
+async function saveCellEdit(field, uid, forcedValue) {
   const input = document.getElementById(`${field}-input-${uid}`);
   if (!input || input.disabled) return;
   const host = document.getElementById(`${field}-view-${uid}`);
   const row = findRow(host.dataset.key);
-  const value = input.value.replace(/\s+/g, ' ').trim();
+  const value = typeof forcedValue === 'string'
+    ? forcedValue
+    : input.value.replace(/\s+/g, ' ').trim();
   if (!row || !fbDb) { closeCellEditor(); return; }
   if (value === (row[field] || '')) { closeCellEditor(); return; }
 
@@ -1687,6 +1682,11 @@ async function saveCellEdit(field, uid) {
     alert(`Não foi possível salvar ${EDITABLE_FIELDS[field].nome === 'prazo' ? 'o prazo' : 'a secretaria'}. Tente novamente.\n\n` + err.message);
   }
   closeCellEditor();
+}
+
+// Botão Excluir: apaga o valor salvo da célula (grava texto vazio).
+function deleteCellValue(field, uid) {
+  saveCellEdit(field, uid, '');
 }
 
 function toggleExpand(uid) {
@@ -2109,7 +2109,9 @@ function getFilteredPlanilhaRows() {
     if (tipoFilter && cols.tipo && !normalizeHeaderKey(row[cols.tipo]).includes(tipoFilterNorm)) return false;
     if (search) {
       const haystack = PLANILHA_CONFIG.FIELDS
-        .map(f => cols[f.key] ? String(row[cols[f.key]] ?? '') : '')
+        .map(f => f.key === 'secretarias'
+          ? planilhaSecretaria(row)
+          : (cols[f.key] ? String(row[cols[f.key]] ?? '') : ''))
         .join(' ').toLowerCase();
       if (!haystack.includes(search)) return false;
     }
@@ -2161,6 +2163,55 @@ function normalizePlanilhaStatus(raw) {
   return normalizeHeaderKey(raw).replace(/^\d+\s*[-–.)]\s*/, '');
 }
 
+/* ── SECRETARIAS EDITÁVEIS NA PLANILHA ───────────────────────
+   A coluna Secretarias desta página pode ser editada como nas abas
+   Determinações/Recomendações, e o valor fica salvo no Firebase
+   (coleção "anotacoes", tipo "pln"). Se a planilha tiver uma coluna
+   Secretaria(s), o valor dela aparece enquanto ninguém editar a linha.
+
+   Cada linha é identificada por: processo + texto da
+   determinação/recomendação + número do item no Status ("1 - ...",
+   "2 - ..."), e, se ainda houver linhas idênticas, pela ordem em que
+   aparecem. Se o processo ou o texto mudar na planilha, a linha
+   passa a ser tratada como nova.
+*/
+let PLN_INDEX = {};             // { [chave]: { _key, _tipo, proc, conteudo, secretarias } }
+let PLN_KEYS = new WeakMap();   // linha da planilha → chave
+
+function planilhaItemNumber(rawStatus) {
+  const m = normalizeHeaderKey(rawStatus).match(/^(\d+)\s*[-–.)]/);
+  return m ? m[1] : '';
+}
+
+function buildPlanilhaIndex(cols) {
+  PLN_INDEX = {};
+  PLN_KEYS = new WeakMap();
+  const vistos = {};
+  PLANILHA_STATE.rows.forEach(row => {
+    const proc  = cols.processo ? String(row[cols.processo] ?? '').trim() : '';
+    const texto = cols.tipo ? String(row[cols.tipo] ?? '').replace(/\s+/g, ' ').trim() : '';
+    const item  = cols.status ? planilhaItemNumber(row[cols.status]) : '';
+    let base = `${proc}|${texto}|${item}`;
+    vistos[base] = (vistos[base] || 0) + 1;
+    if (vistos[base] > 1) base += `#${vistos[base]}`;
+    const key = `pln_${proc.replace(/[^\w-]/g, '')}_${hashStr(base, 0x811c9dc5)}${hashStr(base, 0x9747b28c)}`;
+
+    const salvo = ANOTACOES[key] || {};
+    const daPlanilha = cols.secretarias ? String(row[cols.secretarias] ?? '').trim() : '';
+    PLN_INDEX[key] = {
+      _key: key, _tipo: 'pln',
+      proc: proc || '—', conteudo: texto,
+      secretarias: typeof salvo.secretarias === 'string' ? salvo.secretarias : daPlanilha,
+    };
+    PLN_KEYS.set(row, key);
+  });
+}
+
+function planilhaSecretaria(row) {
+  const key = PLN_KEYS.get(row);
+  return key && PLN_INDEX[key] ? PLN_INDEX[key].secretarias : '';
+}
+
 function planilhaStatusRank(raw) {
   const n = normalizePlanilhaStatus(raw);
   if (!n) return 4;
@@ -2189,8 +2240,15 @@ function planilhaStatusBadge(raw) {
 }
 
 /* ── RENDER: tabela fixa com os 6 campos de acompanhamento ── */
-function renderPlanilhaTable() {
+function renderPlanilhaTable(force = false) {
+  // Não apaga uma célula que está sendo editada (ex.: sincronização
+  // automática da planilha); re-renderiza ao salvar/cancelar.
+  if (force !== true && document.querySelector('#tbody-planilha .prazo-editing')) {
+    _pendingRender = true;
+    return;
+  }
   const cols = resolvePlanilhaColumns(PLANILHA_STATE.headers);
+  buildPlanilhaIndex(cols);
   const filtered = getFilteredPlanilhaRows();
 
   const thead = document.getElementById('thead-planilha');
@@ -2219,8 +2277,9 @@ function renderPlanilhaTable() {
           return `<td class="pln-prazo">${v ? `<span class="badge badge-prazo"><i class="ti ti-clock"></i>${escapeHtml(v)}</span>` : '<span style="color:var(--text-muted)">—</span>'}</td>`;
         }
         if (f.key === 'secretarias') {
-          const v = String(raw ?? '').trim();
-          return `<td>${v ? `<span class="badge badge-secretaria"><i class="ti ti-building"></i>${escapeHtml(v)}</span>` : '<span style="color:var(--text-muted)">—</span>'}</td>`;
+          // Editável como nas abas Determinações/Recomendações (salvo no Firebase).
+          const key = PLN_KEYS.get(row);
+          return `<td>${renderEditableCell('secretarias', `pln-${i}`, key, planilhaSecretaria(row))}</td>`;
         }
         if (f.key === 'objeto') return `<td style="font-size:12px;color:var(--text-secondary);max-width:420px">${escapeHtml(raw)}</td>`;
         return `<td style="font-size:12px;color:var(--text-secondary)">${escapeHtml(raw)}</td>`;
@@ -2252,12 +2311,15 @@ function escapeHtml(v) {
 /* ── EXPORTAR (respeita filtros aplicados; exporta apenas os 6 campos) ── */
 function exportPlanilha() {
   const cols = resolvePlanilhaColumns(PLANILHA_STATE.headers);
+  buildPlanilhaIndex(cols);
   const filtered = getFilteredPlanilhaRows();
 
   const exportRows = filtered.map(row => {
     const obj = {};
     PLANILHA_CONFIG.FIELDS.forEach(f => {
-      obj[f.label] = cols[f.key] ? String(row[cols[f.key]] ?? '') : '';
+      obj[f.label] = f.key === 'secretarias'
+        ? planilhaSecretaria(row)
+        : (cols[f.key] ? String(row[cols[f.key]] ?? '') : '');
     });
     return obj;
   });

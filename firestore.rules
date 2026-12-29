@@ -15,7 +15,7 @@ service cloud.firestore {
 
       allow create, update: if request.auth != null
         && request.resource.data.keys().hasOnly(['tipo', 'proc', 'resumo', 'prazo', 'secretarias', 'updatedAt'])
-        && request.resource.data.tipo in ['det', 'rec']
+        && request.resource.data.tipo in ['det', 'rec', 'pln']
         && request.resource.data.proc is string
         && request.resource.data.proc.size() <= 40
         && request.resource.data.resumo is string

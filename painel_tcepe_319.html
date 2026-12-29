@@ -1768,7 +1768,7 @@ const PLANILHA_CONFIG = {
   // qualquer pessoa que abrir o painel já vê os dados automaticamente,
   // sem precisar colar o link manualmente.
   // Para trocar a planilha oficial, basta editar esta URL.
-  DEFAULT_GOOGLE_SHEET_URL: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vS9aR34pdTJfFP4xn6BAMkgbbIfnWVEcbQu5DJ30Np96HtEVn4iQYecNfHAHNuKDrq0z4fZSdGgdGGh/pubhtml',
+  DEFAULT_GOOGLE_SHEET_URL: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vSNlt7IMVmXiJmsfpqVCUOpB7C3HVMr4LqecCt7iBB_YXUwBhWFT1qp52fwg8OHDQ/pubhtml',
   // Campos exibidos no painel, na ordem em que aparecem na tabela.
   // "aliases" lista os possíveis nomes de coluna aceitos na planilha do
   // usuário — a busca ignora acentos/maiúsculas, então pequenas variações
@@ -2166,8 +2166,14 @@ function planilhaPrazoSortKey(raw) {
 // Posição de cada Status na ordem de exibição (menor = aparece primeiro).
 // Status diferentes dos três conhecidos ficam antes de "Implementado";
 // linhas sem Status vão para o final.
+// Status sem a numeração inicial que algumas linhas trazem
+// (ex.: "1 - Implementado", "4- Implementado" → "implementado").
+function normalizePlanilhaStatus(raw) {
+  return normalizeHeaderKey(raw).replace(/^\d+\s*[-–.)]\s*/, '');
+}
+
 function planilhaStatusRank(raw) {
-  const n = normalizeHeaderKey(raw);
+  const n = normalizePlanilhaStatus(raw);
   if (!n) return 4;
   if (/^nao\s*implementad/.test(n)) return 0;
   if (/parcial/.test(n)) return 1;
@@ -2179,7 +2185,7 @@ function planilhaStatusRank(raw) {
 function planilhaStatusBadge(raw) {
   const s = String(raw ?? '').trim();
   if (!s) return '<span style="color:var(--text-muted)">—</span>';
-  const n = normalizeHeaderKey(s);
+  const n = normalizePlanilhaStatus(s);
   let cls = 'badge-other', icon = 'ti-point';
   // Status de implementação usados na planilha da CGM ("não implementado"
   // é testado antes, pois também contém a palavra "implementado").
